@@ -174,7 +174,7 @@ module.exports = function serialize(obj, options) {
         var origValue = this[key];
         var type = typeof origValue;
 
-        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0)) {
+        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0) && !Number.isNaN(value)) {
             return value;
         }
 
