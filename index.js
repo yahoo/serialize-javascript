@@ -174,7 +174,7 @@ module.exports = function serialize(obj, options) {
         var origValue = this[key];
         var type = typeof origValue;
 
-        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0)) {
+        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0) && !Number.isNaN(value)) {
             return value;
         }
 
@@ -219,7 +219,8 @@ module.exports = function serialize(obj, options) {
             return '@__U-' + UID + '-' + (undefs.push(origValue) - 1) + '__@';
         }
 
-        if (type === 'number' && !isNaN(origValue) && !isFinite(origValue)) {
+        // NaN, Infinity and -Infinity, which JSON would turn into `null`.
+        if (type === 'number' && !isFinite(origValue)) {
             return '@__I-' + UID + '-' + (infinities.push(origValue) - 1) + '__@';
         }
 

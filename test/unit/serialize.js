@@ -570,6 +570,22 @@ describe('serialize( obj )', function () {
         });
     });
 
+    describe('NaN', function () {
+        it('should serialize NaN', function () {
+            strictEqual(serialize(NaN), 'NaN');
+            strictEqual(typeof serialize({t: [NaN]}), 'string');
+            strictEqual(serialize({t: [NaN]}), '{"t":[NaN]}');
+            strictEqual(serialize(new Map([[NaN, 1]])), 'new Map([[NaN,1]])');
+        });
+
+        it('should deserialize NaN', function () {
+            var d = eval(serialize(NaN));
+            strictEqual(Number.isNaN(d), true);
+            var o = eval('(' + serialize({t: [NaN]}) + ')');
+            strictEqual(Number.isNaN(o.t[0]), true);
+        });
+    });
+
     describe('negative zero', function () {
         it('should serialize -0', function () {
             strictEqual(serialize(-0), '-0');
