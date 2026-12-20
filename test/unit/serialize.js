@@ -423,6 +423,19 @@ describe('serialize( obj )', function () {
             strictEqual(d.toISOString(), '2016-04-28T22:02:17.156Z');
         });
 
+        it('should serialize an invalid date', function () {
+            var d = new Date(NaN);
+            strictEqual(serialize(d), 'new Date(NaN)');
+            strictEqual(serialize({t: [d]}), '{"t":[new Date(NaN)]}');
+            strictEqual(serialize(new Map([['d', d]])), 'new Map([["d",new Date(NaN)]])');
+        });
+
+        it('should deserialize an invalid date', function () {
+            var d = eval(serialize(new Date('not a date')));
+            strictEqual(d instanceof Date, true);
+            strictEqual(Number.isNaN(d.getTime()), true);
+        });
+
         it('should deserialize a string that is not a valid date', function () {
             var d = eval(serialize('2016-04-28T25:02:17.156Z'));
             strictEqual(typeof d, 'string');

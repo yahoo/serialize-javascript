@@ -174,7 +174,9 @@ module.exports = function serialize(obj, options) {
         var origValue = this[key];
         var type = typeof origValue;
 
-        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0) && !Number.isNaN(value)) {
+        // An invalid Date stringifies to `null` via `toJSON()`, but it must
+        // still reach the Date handling below so it round-trips as a Date.
+        if (!value && value !== undefined && value !== BigInt(0) && !Object.is(origValue, -0) && !Number.isNaN(value) && !(origValue instanceof Date)) {
             return value;
         }
 
@@ -334,6 +336,20 @@ module.exports = function serialize(obj, options) {
         }
 
         if (type === 'D') {
+            // An invalid Date has no ISO string (`toISOString()` throws), so
+            // emit it in the `new Date(NaN)` form that recreates it. Read the
+            // time through the intrinsic so a spoofed `getTime()` cannot
+            // disguise a valid date as invalid; a fake Date without the
+            // internal slot falls through to the ISO validation below.
+            var time;
+            try {
+                time = Date.prototype.getTime.call(dates[valueIndex]);
+            } catch (e) {
+                time = undefined;
+            }
+            if (Number.isNaN(time)) {
+                return 'new Date(NaN)';
+            }
             // Validate ISO string format to prevent code injection via spoofed toISOString()
             var isoStr = String(dates[valueIndex].toISOString());
             if (!/^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(isoStr)) {
