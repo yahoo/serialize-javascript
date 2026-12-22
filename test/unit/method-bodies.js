@@ -84,3 +84,67 @@ describe('outer function signatures', function () {
         strictEqual(output(), 42);
     });
 });
+
+describe('methods named async and async generators', function () {
+    function roundTrip(fn) {
+        return eval('(' + serialize({ fn }) + ')').fn;
+    }
+
+    it('round trips a method named async', function () {
+        strictEqual(roundTrip({ async(a) { return a; } }.async)(1), 1);
+        strictEqual(roundTrip({ async (a) { return [a].map((b) => b)[0]; } }.async)(1), 1);
+        strictEqual(roundTrip({ async(a, b = (c) => c) { return b(a); } }.async)(1), 1);
+        strictEqual(roundTrip({ async(a = ')') { return a; } }.async)(), ')');
+    });
+
+    it('round trips an async method named async', async function () {
+        const output = roundTrip({ async async(a) { return a; } }.async)(1);
+        strictEqual(output instanceof Promise, true);
+        strictEqual(await output, 1);
+    });
+
+    it('round trips a generator named async', function () {
+        strictEqual(roundTrip({ *async(a) { yield a; } }.async)(1).next().value, 1);
+        strictEqual(roundTrip({ * async(a) { yield a; } }.async)(1).next().value, 1);
+    });
+
+    it('does not make accessors named async asynchronous', function () {
+        const { get, set } = Object.getOwnPropertyDescriptor({
+            get async() { return 1; },
+            set async(value) { this.value = value; }
+        }, 'async');
+        const target = {};
+        strictEqual(roundTrip(get)(), 1);
+        strictEqual(roundTrip(set).call(target, 1), undefined);
+        strictEqual(target.value, 1);
+    });
+
+    it('keeps async generators async', async function () {
+        const methods = [
+            { async*gen(a) { yield a; } }.gen,
+            { async* gen(a) { yield a; } }.gen,
+            { async *gen(a) { yield a; } }.gen,
+            { async * gen(a) { yield a; } }.gen,
+            { async *async(a) { yield a; } }.async,
+            { async * async(a) { yield a; } }.async
+        ];
+        for (const method of methods) {
+            const next = roundTrip(method)(1).next();
+            strictEqual(next instanceof Promise, true, method.toString());
+            strictEqual((await next).value, 1);
+        }
+    });
+
+    it('leaves async arrow functions unchanged', async function () {
+        const arrows = [
+            async(a) => a,
+            async (a) => { return a; },
+            async(a, b = (c) => c) => b(a),
+            async a => a
+        ];
+        for (const arrow of arrows) {
+            strictEqual(serialize(arrow), arrow.toString());
+            strictEqual(await roundTrip(arrow)(1), 1);
+        }
+    });
+});

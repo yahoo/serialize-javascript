@@ -48,8 +48,6 @@ var UNSAFE_CHARS_REGEXP   = /[<>\/\u2028\u2029]/g;
 // element.
 var SCRIPT_CLOSE_REGEXP = /<\/script[^<>]*>|<\/script(?=$|[\t\n\f\r \/>])|<!--/gi;
 
-var RESERVED_SYMBOLS = ['*', 'async'];
-
 // Mapping of unsafe HTML and invalid JavaScript line terminator chars to their
 // Unicode char counterparts which are safe to use in JavaScript strings.
 var ESCAPED_CHARS = {
@@ -422,6 +420,30 @@ function isArrowFunction(str) {
     return arrowStartsAt(str, prefixEnd) || (prefixEnd > 0 && arrowStartsAt(str, 0));
 }
 
+// Returns the index after the `)` that closes the `(` at `start`, or -1.
+function parensEnd(str, start) {
+    var spans = findLiteralSpans(str);
+    var spanCursor = 0;
+    var depth = 0;
+    var i = start;
+    while (i < str.length) {
+        while (spanCursor < spans.length && spans[spanCursor][1] <= i) {
+            spanCursor++;
+        }
+        if (spanCursor < spans.length && spans[spanCursor][0] <= i) {
+            i = spans[spanCursor][1];
+            continue;
+        }
+        var code = str.charCodeAt(i++);
+        if (code === 40) {
+            depth++;
+        } else if (code === 41 && --depth === 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 // Captured once so overridden `entries()`/`values()`/`forEach()` on a Map or
 // Set can't make serialization loop forever.
 var mapForEach = Map.prototype.forEach;
@@ -605,6 +627,17 @@ module.exports = function serialize(obj, options) {
           return serializedFn;
       }
 
+      // `async(` starts a method named `async` or an async arrow function. Only
+      // the method has its body right after the parameters.
+      var asyncArgsAt = serializedFn.startsWith('async') ? skipSpaceAndComments(serializedFn, 5) : 0;
+      if (asyncArgsAt > 0 && serializedFn.charAt(asyncArgsAt) === '(') {
+          var asyncArgsEnd = parensEnd(serializedFn, asyncArgsAt);
+          if (asyncArgsEnd !== -1 && serializedFn.charAt(skipSpaceAndComments(serializedFn, asyncArgsEnd)) === '{') {
+              return 'function' + serializedFn.slice(asyncArgsAt);
+          }
+          return serializedFn;
+      }
+
       // arrow functions, example: arg1 => arg1+5
       if(isArrowFunction(serializedFn)) {
           return serializedFn;
@@ -616,13 +649,10 @@ module.exports = function serialize(obj, options) {
         .split(' ')
         .filter(function(val) { return val.length > 0 });
 
-      var nonReservedSymbols = def.filter(function(val) {
-        return RESERVED_SYMBOLS.indexOf(val) === -1
-      });
-
       // enhanced literal objects, example: {key() {}}
-      if(nonReservedSymbols.length > 0) {
-          return (def.indexOf('async') > -1 ? 'async ' : '') + 'function'
+      if(def.length > 0) {
+          var isAsync = asyncPrefixEnd(serializedFn) > 0 || serializedFn.startsWith('async*');
+          return (isAsync ? 'async ' : '') + 'function'
             + (def.join('').indexOf('*') > -1 ? '*' : '')
             + serializedFn.substr(argsStartsAt);
       }
