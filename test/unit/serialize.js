@@ -1056,4 +1056,170 @@ describe('serialize( obj )', function () {
         });
     });
 
+    describe('function source scanning', function () {
+        // A hostile toString() lets the attacker pick the function source.
+        function withSource(src) {
+            var fn = function () {};
+            fn.toString = function () { return src; };
+            return fn;
+        }
+
+        function assertLinear(src) {
+            var start = Date.now();
+            serialize(withSource(src));
+            strictEqual(Date.now() - start < 1000, true);
+        }
+
+        it('should not backtrack catastrophically on adjacent comments after async', function () {
+            assertLinear('async' + ' /**/'.repeat(5000) + ' x');
+            assertLinear('async' + ' /**/'.repeat(5000) + ' x => 1');
+        });
+
+        it('should not backtrack catastrophically on an unclosed regex followed by brackets', function () {
+            assertLinear('function f(b){ return / ' + 'b[0]+'.repeat(5000) + ' }');
+            assertLinear('function f(){ x = ' + '/['.repeat(50000));
+        });
+
+        it('should not be quadratic on many parentheses or arrows', function () {
+            assertLinear('(' + ') '.repeat(50000));
+            assertLinear('(a)' + ' '.repeat(50000) + '=> 1 ' + '(x)'.repeat(10000));
+        });
+
+        it('should still recognize functions with comments in the async prefix', function () {
+            var fn = eval('(' + serialize({ f: withSource('async /* a */ /* b */ function () { return 1 }') }) + ')').f;
+            strictEqual(fn.constructor.name, 'AsyncFunction');
+            strictEqual(eval('(' + serialize({ f: withSource('async /**/ x => x') }) + ')').f(1) instanceof Promise, true);
+        });
+
+        it('should escape script close tags inside nested template literals', function () {
+            var fn = function () { return `a ${`b </script> d`} c`; };
+            var serialized = serialize(fn);
+
+            strictEqual(CLOSES_SCRIPT_TAG.test(serialized), false);
+            strictEqual(eval('(' + serialized + ')')(), 'a b </script> d c');
+        });
+
+        var CLOSES_SCRIPT_TAG = /<\/script[\t\n\f\r \/>]/i;
+
+        it('should escape script close tags in a substitution and in its surrounding template', function () {
+            var fn = withSource('function () { return `</script ${ 1 </script/ 2 } </script >` }');
+            var serialized = serialize(fn);
+
+            strictEqual(CLOSES_SCRIPT_TAG.test(serialized), false);
+            strictEqual(serialized.includes('${ 1 < /script/ 2 }'), true);
+        });
+
+        it('should escape <!-- in strings, templates, regexes, and comments', function () {
+            [
+                "function () { return '<!--<script>' }",
+                'function () { return `<!--<script>${1}` }',
+                'function () { return /<!--<script>/ }',
+                'function () { /*<!--<script>*/ }',
+                'function () { // <!--<script>\n }'
+            ].forEach(function (src) {
+                var serialized = serialize(withSource(src));
+                strictEqual(serialized.includes('<!--'), false);
+                strictEqual(serialized.includes('\\u003C!--'), true);
+            });
+        });
+
+        it('should preserve the value of a string containing <!--', function () {
+            var fn = function () { return '<!--<script>'; };
+            strictEqual(eval('(' + serialize(fn) + ')')(), '<!--<script>');
+        });
+
+        it('should throw for <!-- in code position', function () {
+            throws(function () {
+                serialize(withSource('function (a, b) { return a<!--b }'));
+            }, TypeError);
+        });
+
+        it('should allow <!-- when the unsafe option is true', function () {
+            var serialized = serialize(withSource('function () { /*<!--<script>*/ }'), { unsafe: true });
+            strictEqual(serialized.includes('<!--<script>'), true);
+        });
+    });
+
+    describe('own __proto__ keys', function () {
+        it('should restore an own __proto__ property instead of setting the prototype', function () {
+            var input = JSON.parse('{"user":{"name":"x","__proto__":{"isAdmin":true}}}');
+            var output = eval('(' + serialize(input) + ')');
+
+            strictEqual(Object.prototype.hasOwnProperty.call(output.user, '__proto__'), true);
+            strictEqual(Object.getPrototypeOf(output.user), Object.prototype);
+            strictEqual(output.user.isAdmin, undefined);
+            deepStrictEqual(Object.keys(output.user), ['name', '__proto__']);
+            deepStrictEqual(Object.getOwnPropertyDescriptor(output.user, '__proto__').value, { isAdmin: true });
+        });
+
+        it('should handle a root object, nesting, the space option, and other special values', function () {
+            var input = JSON.parse('{"__proto__":{"__proto__":{"a":1},"b":2},"c":3}');
+            input.d = /x/g;
+            input.e = function () { return 1; };
+            var output = eval('(' + serialize(input, { space: 2 }) + ')');
+            var own = Object.getOwnPropertyDescriptor(output, '__proto__').value;
+
+            strictEqual(Object.getPrototypeOf(output), Object.prototype);
+            strictEqual(Object.getPrototypeOf(own), Object.prototype);
+            strictEqual(Object.getOwnPropertyDescriptor(own, '__proto__').value.a, 1);
+            strictEqual(output.c, 3);
+            strictEqual(output.d.source, 'x');
+            strictEqual(output.e(), 1);
+        });
+
+        it('should restore an own __proto__ property with isJSON', function () {
+            var input = JSON.parse('{"user":{"name":"x","__proto__":{"isAdmin":true,"n":{"__proto__":null}}},"s":"__proto__"}');
+
+            [undefined, 2].forEach(function (space) {
+                var output = eval('(' + serialize(input, { isJSON: true, space: space }) + ')');
+
+                strictEqual(Object.getPrototypeOf(output.user), Object.prototype);
+                strictEqual(output.user.isAdmin, undefined);
+                deepStrictEqual(Object.keys(output.user), ['name', '__proto__']);
+                strictEqual(Object.getPrototypeOf(Object.getOwnPropertyDescriptor(output.user, '__proto__').value.n), Object.prototype);
+                strictEqual(output.s, '__proto__');
+            });
+        });
+
+        it('should keep isJSON output as plain JSON without an own __proto__ key', function () {
+            strictEqual(serialize({ a: '__proto__', b: [1] }, { isJSON: true }), '{"a":"__proto__","b":[1]}');
+        });
+
+        it('should not change how other values are serialized with isJSON', function () {
+            var input = { d: new Date(0), u: undefined, f: function () {}, p: JSON.parse('{"__proto__":1}') };
+
+            strictEqual(serialize(input, { isJSON: true }), '{"d":"1970-01-01T00:00:00.000Z","p":Object.fromEntries([["__proto__",1]])}');
+        });
+
+        it('should omit values JSON would omit from an object with an own __proto__ key', function () {
+            var input = JSON.parse('{"__proto__":1}');
+            input.f = function () {};
+            input.s = Symbol('x');
+
+            strictEqual(serialize(input, { ignoreFunction: true }), 'Object.fromEntries([["__proto__",1]])');
+            strictEqual(serialize(input, { isJSON: true }), 'Object.fromEntries([["__proto__",1]])');
+        });
+    });
+
+    describe('hostile Map and Set', function () {
+        it('should not call an overridden entries() or values()', function () {
+            var map = new Map([['a', 1]]);
+            map.entries = function* () { while (true) { yield ['x', 1]; } };
+            var set = new Set([1, 2]);
+            set.values = function* () { while (true) { yield 1; } };
+
+            strictEqual(serialize({ map: map, set: set }), '{"map":new Map([["a",1]]),"set":new Set([1,2])}');
+        });
+
+        it('should not depend on a polluted Map.prototype.entries', function () {
+            var original = Map.prototype.entries;
+            Map.prototype.entries = function* () { while (true) { yield [1, 1]; } };
+            try {
+                strictEqual(serialize(new Map([['k', 'v']])), 'new Map([["k","v"]])');
+            } finally {
+                Map.prototype.entries = original;
+            }
+        });
+    });
+
 });

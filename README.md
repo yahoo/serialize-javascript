@@ -83,6 +83,10 @@ The above will produce the following string, HTML-escaped output which is safe t
 
 > You can pass an optional `unsafe` argument to `serialize()` for straight serialization.
 
+A function whose source contains `<!--` outside of a string, template literal, regular expression, or comment cannot be escaped safely, so `serialize()` throws a `TypeError` for it.
+
+An object with an own `__proto__` key (e.g. from `JSON.parse()`) is serialized as `Object.fromEntries([...])` so that evaluating the output keeps it an own property instead of changing the prototype.
+
 ### Options
 
 The `serialize()` function accepts an `options` object as its second argument. All options are being defaulted to `undefined`:
