@@ -420,30 +420,6 @@ function isArrowFunction(str) {
     return arrowStartsAt(str, prefixEnd) || (prefixEnd > 0 && arrowStartsAt(str, 0));
 }
 
-// Returns the index after the `)` that closes the `(` at `start`, or -1.
-function parensEnd(str, start) {
-    var spans = findLiteralSpans(str);
-    var spanCursor = 0;
-    var depth = 0;
-    var i = start;
-    while (i < str.length) {
-        while (spanCursor < spans.length && spans[spanCursor][1] <= i) {
-            spanCursor++;
-        }
-        if (spanCursor < spans.length && spans[spanCursor][0] <= i) {
-            i = spans[spanCursor][1];
-            continue;
-        }
-        var code = str.charCodeAt(i++);
-        if (code === 40) {
-            depth++;
-        } else if (code === 41 && --depth === 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 // Captured once so overridden `entries()`/`values()`/`forEach()` on a Map or
 // Set can't make serialization loop forever.
 var mapForEach = Map.prototype.forEach;
@@ -628,14 +604,12 @@ module.exports = function serialize(obj, options) {
       }
 
       // `async(` starts a method named `async` or an async arrow function. Only
-      // the method has its body right after the parameters.
+      // the arrow function is an AsyncFunction, so the source needs no parsing. The
+      // name check leaves functions with a custom `toString` alone.
       var asyncArgsAt = serializedFn.startsWith('async') ? skipSpaceAndComments(serializedFn, 5) : 0;
       if (asyncArgsAt > 0 && serializedFn.charAt(asyncArgsAt) === '(') {
-          var asyncArgsEnd = parensEnd(serializedFn, asyncArgsAt);
-          if (asyncArgsEnd !== -1 && serializedFn.charAt(skipSpaceAndComments(serializedFn, asyncArgsEnd)) === '{') {
-              return 'function' + serializedFn.slice(asyncArgsAt);
-          }
-          return serializedFn;
+          var isMethod = fn.name === 'async' && Object.prototype.toString.call(fn) !== '[object AsyncFunction]';
+          return isMethod ? 'function' + serializedFn.slice(asyncArgsAt) : serializedFn;
       }
 
       // arrow functions, example: arg1 => arg1+5

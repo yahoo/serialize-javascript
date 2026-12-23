@@ -147,4 +147,36 @@ describe('methods named async and async generators', function () {
             strictEqual(await roundTrip(arrow)(1), 1);
         }
     });
+
+    it('does not mistake slashes in async arrow parameters for the end of them', async function () {
+        const arrows = [
+            async (a = {} / 1, b = c => "/){") => a,
+            async (a = (4) / 2, b = c => "/){") => a,
+            async (a = [4] / 2, b = c => "/){") => a,
+            async (a = {}, b = /[)]{/, c = "/){") => a,
+            async (a = () => {}, b = (c = d => "){") => c) => { return a; }
+        ];
+        for (const arrow of arrows) {
+            strictEqual(serialize(arrow), arrow.toString());
+            strictEqual(await roundTrip(arrow)(1), 1);
+        }
+    });
+
+    it('tells an async arrow named async from a method named async', async function () {
+        const arrow = { async: async(a) => a }.async;
+        strictEqual(arrow.name, 'async');
+        strictEqual(serialize(arrow), arrow.toString());
+        strictEqual(await roundTrip(arrow)(1), 1);
+    });
+
+    it('leaves a function whose toString returns an async arrow unchanged', function () {
+        const wrapped = function () {};
+        wrapped.toString = () => 'async(a) => a';
+        strictEqual(serialize(wrapped), 'async(a) => a');
+    });
+
+    it('round trips a method named async with slashes in its parameters', function () {
+        strictEqual(roundTrip({ async(a = {} / 1, b = c => "/) =>") { return a; } }.async)(1), 1);
+        strictEqual(roundTrip({ async(a = (4) / 2, b = /[)]/) { return a; } }.async)(), 2);
+    });
 });
