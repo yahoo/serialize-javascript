@@ -48,8 +48,6 @@ var UNSAFE_CHARS_REGEXP   = /[<>\/\u2028\u2029]/g;
 // element.
 var SCRIPT_CLOSE_REGEXP = /<\/script[^<>]*>|<\/script(?=$|[\t\n\f\r \/>])|<!--/gi;
 
-var RESERVED_SYMBOLS = ['*', 'async'];
-
 // Mapping of unsafe HTML and invalid JavaScript line terminator chars to their
 // Unicode char counterparts which are safe to use in JavaScript strings.
 var ESCAPED_CHARS = {
@@ -605,6 +603,15 @@ module.exports = function serialize(obj, options) {
           return serializedFn;
       }
 
+      // `async(` starts a method named `async` or an async arrow function. Only
+      // the arrow function is an AsyncFunction, so the source needs no parsing. The
+      // name check leaves functions with a custom `toString` alone.
+      var asyncArgsAt = serializedFn.startsWith('async') ? skipSpaceAndComments(serializedFn, 5) : 0;
+      if (asyncArgsAt > 0 && serializedFn.charAt(asyncArgsAt) === '(') {
+          var isMethod = fn.name === 'async' && Object.prototype.toString.call(fn) !== '[object AsyncFunction]';
+          return isMethod ? 'function' + serializedFn.slice(asyncArgsAt) : serializedFn;
+      }
+
       // arrow functions, example: arg1 => arg1+5
       if(isArrowFunction(serializedFn)) {
           return serializedFn;
@@ -616,13 +623,10 @@ module.exports = function serialize(obj, options) {
         .split(' ')
         .filter(function(val) { return val.length > 0 });
 
-      var nonReservedSymbols = def.filter(function(val) {
-        return RESERVED_SYMBOLS.indexOf(val) === -1
-      });
-
       // enhanced literal objects, example: {key() {}}
-      if(nonReservedSymbols.length > 0) {
-          return (def.indexOf('async') > -1 ? 'async ' : '') + 'function'
+      if(def.length > 0) {
+          var isAsync = asyncPrefixEnd(serializedFn) > 0 || serializedFn.startsWith('async*');
+          return (isAsync ? 'async ' : '') + 'function'
             + (def.join('').indexOf('*') > -1 ? '*' : '')
             + serializedFn.substr(argsStartsAt);
       }
