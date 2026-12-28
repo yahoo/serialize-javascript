@@ -180,3 +180,46 @@ describe('methods named async and async generators', function () {
         strictEqual(roundTrip({ async(a = (4) / 2, b = /[)]/) { return a; } }.async)(), 2);
     });
 });
+
+describe('text in a method name or comment', function () {
+    const name = "(){},z:(globalThis.MARK=1)})//=>*";
+
+    function roundTrip(fn) {
+        return eval('(' + serialize({ fn }) + ')').fn;
+    }
+
+    function check(methods) {
+        for (const method of methods) {
+            delete globalThis.MARK;
+            const output = roundTrip(method);
+            strictEqual(globalThis.MARK, undefined, method.toString());
+            strictEqual(output.constructor, method.constructor, method.toString());
+        }
+    }
+
+    it('does not become code', function () {
+        check([
+            { [name](a) { return a; } }[name],
+            { "(){},z:(globalThis.MARK=1)})//=>*"(a) { return a; } }[name],
+            { async "(){},z:(globalThis.MARK=1)})//=>*"(a) { return a; } }[name],
+            { *"(){},z:(globalThis.MARK=1)})//=>*"(a) { yield a; } }[name],
+            { ["(){},z:(globalThis.MARK=1)})//=>*"](a) { return a; } }[name],
+            { [`(){},z:(globalThis.MARK=1)})//=>*`](a) { return a; } }[name],
+            { [String("(){},z:(globalThis.MARK=1)})//=>*")](a) { return a; } }[name],
+            (class { static "(){},z:(globalThis.MARK=1)})//=>*"(a) { return a; } })[name],
+            Object.getOwnPropertyDescriptor({ get "(){},z:(globalThis.MARK=1)})//=>*"() { return 1; } }, name).get,
+            { m/*(){},z:(globalThis.MARK=1)})//*/(a) { return a; } }.m
+        ]);
+    });
+
+    it('does not change the kind of function', function () {
+        check([
+            { "a*b"(a) { return a; } }['a*b'],
+            { "x async y"(a) { return a; } }['x async y'],
+            { async"x"(a) { return a; } }.x,
+            { async["x"](a) { return a; } }.x,
+            { async*"x"(a) { yield a; } }.x,
+            { m /* async * */ (a) { return a; } }.m
+        ]);
+    });
+});

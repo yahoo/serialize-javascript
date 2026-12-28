@@ -416,8 +416,49 @@ function arrowStartsAt(str, index) {
 }
 
 function isArrowFunction(str) {
+    // Method names can contain `=>`.
+    var nameStart = str.startsWith('async') ? skipSpaceAndComments(str, 5) : 0;
+    if (/["'\[*]/.test(str.charAt(nameStart))) {
+        return false;
+    }
     var prefixEnd = asyncPrefixEnd(str);
     return arrowStartsAt(str, prefixEnd) || (prefixEnd > 0 && arrowStartsAt(str, 0));
+}
+
+// Finds a method's parameter list. In `code`, quoted and computed names are `"`.
+function scanMethodHead(str) {
+    var spans = findLiteralSpans(str);
+    var spanCursor = 0;
+    var depth = 0;
+    var code = '';
+    var i = 0;
+    while (i < str.length) {
+        while (spanCursor < spans.length && spans[spanCursor][1] <= i) {
+            spanCursor++;
+        }
+        var ch = str.charAt(i);
+        if (spanCursor < spans.length && spans[spanCursor][0] <= i) {
+            if (depth === 0) {
+                code += ch === '/' ? ' ' : '"';
+            }
+            i = spans[spanCursor][1];
+            continue;
+        }
+        if (ch === '[') {
+            if (depth++ === 0) {
+                code += '"';
+            }
+        } else if (ch === ']') {
+            depth--;
+        } else if (depth === 0) {
+            if (ch === '(') {
+                return { argsStartsAt: i, code: code };
+            }
+            code += ch;
+        }
+        i++;
+    }
+    return null;
 }
 
 // Captured once so overridden `entries()`/`values()`/`forEach()` on a Map or
@@ -617,18 +658,14 @@ module.exports = function serialize(obj, options) {
           return serializedFn;
       }
 
-      var argsStartsAt = serializedFn.indexOf('(');
-      var def = serializedFn.substr(0, argsStartsAt)
-        .trim()
-        .split(' ')
-        .filter(function(val) { return val.length > 0 });
+      var head = scanMethodHead(serializedFn);
 
       // enhanced literal objects, example: {key() {}}
-      if(def.length > 0) {
-          var isAsync = asyncPrefixEnd(serializedFn) > 0 || serializedFn.startsWith('async*');
+      if(head && head.argsStartsAt > 0) {
+          var isAsync = /^async(?=[\s*"])\s*\S/.test(head.code);
           return (isAsync ? 'async ' : '') + 'function'
-            + (def.join('').indexOf('*') > -1 ? '*' : '')
-            + serializedFn.substr(argsStartsAt);
+            + (head.code.indexOf('*') > -1 ? '*' : '')
+            + serializedFn.substr(head.argsStartsAt);
       }
 
       // arrow functions
