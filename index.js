@@ -397,7 +397,7 @@ function arrowStartsAt(str, index) {
     end = index;
     while (end < length) {
         var ch = str.charAt(end);
-        if (ch === '(' || ch === ')' || WHITESPACE_REGEXP.test(ch)) {
+        if (ch === '(' || ch === ')' || ch === '/' || WHITESPACE_REGEXP.test(ch)) {
             break;
         }
         end++;
@@ -409,10 +409,7 @@ function arrowStartsAt(str, index) {
     if (arrow !== -1 && arrow < end) {
         return true;
     }
-    while (end < length && WHITESPACE_REGEXP.test(str.charAt(end))) {
-        end++;
-    }
-    return str.startsWith('=>', end);
+    return str.startsWith('=>', skipSpaceAndComments(str, end));
 }
 
 function isArrowFunction(str) {

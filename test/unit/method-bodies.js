@@ -212,6 +212,13 @@ describe('text in a method name or comment', function () {
         ]);
     });
 
+    it('leaves an arrow function with a comment after its parameter unchanged', function () {
+        const spaced = a /* (c) */ => String(a);
+        const glued = a/* c */=>String(a);
+        strictEqual(serialize(spaced), spaced.toString());
+        strictEqual(serialize(glued), glued.toString());
+    });
+
     it('does not change the kind of function', function () {
         check([
             { "a*b"(a) { return a; } }['a*b'],
