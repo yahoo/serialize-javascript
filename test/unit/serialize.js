@@ -675,6 +675,66 @@ describe('serialize( obj )', function () {
         });
     });
 
+    describe('errors', function () {
+        it('should serialize Error', function () {
+            strictEqual(serialize(new Error('message')), 'new Error("message")');
+            strictEqual(serialize({error: new Error('message')}), '{"error":new Error("message")}');
+        });
+
+        it('should deserialize Error', function () {
+            var err = eval(serialize(new Error('message')));
+            strictEqual(err instanceof Error, true);
+            strictEqual(err.name, 'Error');
+            strictEqual(err.message, 'message');
+        });
+
+        it('should restore the name of Error subclasses', function () {
+            strictEqual(serialize(new TypeError('invalid')), 'Object.assign(new Error("invalid"), {"name":"TypeError"})');
+            var err = eval(serialize(new TypeError('invalid')));
+            strictEqual(err instanceof Error, true);
+            strictEqual(err.name, 'TypeError');
+            strictEqual(err.message, 'invalid');
+        });
+
+        it('should serialize an Error with a custom name', function () {
+            var error = new Error('message');
+            error.name = 'CustomError';
+            strictEqual(serialize(error), 'Object.assign(new Error("message"), {"name":"CustomError"})');
+            var err = eval(serialize(error));
+            strictEqual(err.name, 'CustomError');
+            strictEqual(err.message, 'message');
+        });
+
+        it('should serialize special characters in Error message', function () {
+            var message = 'line 1\n"quoted" \\ slash';
+            var err = eval(serialize(new Error(message)));
+            strictEqual(err.message, message);
+        });
+
+        it('should escape unsafe HTML characters in Error message and name', function () {
+            var error = new Error('</script><script>alert(1)</script>');
+            error.name = '"><img src=x onerror=alert(1)>';
+            var serialized = serialize(error);
+            strictEqual(serialized.includes('</script>'), false);
+            strictEqual(serialized.includes('<img'), false);
+            var err = eval(serialized);
+            strictEqual(err.message, error.message);
+            strictEqual(err.name, error.name);
+        });
+
+        it('should throw when serializing a spoofed Error with a non-string message', function () {
+            var error = new Error('message');
+            error.message = {toString: function () { return 'spoofed'; }};
+            throws(function () { serialize(error); }, TypeError);
+        });
+
+        it('should throw when serializing a spoofed Error with a non-string name', function () {
+            var error = new Error('message');
+            error.name = {toString: function () { return 'spoofed'; }};
+            throws(function () { serialize(error); }, TypeError);
+        });
+    });
+
     describe('XSS', function () {
         it('should encode unsafe HTML chars to Unicode', function () {
             strictEqual(serialize('</script>'), '"\\u003C\\u002Fscript\\u003E"');
