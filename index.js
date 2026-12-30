@@ -9,7 +9,7 @@ See the accompanying LICENSE file for terms.
 // Generate an internal UID to make the regexp pattern harder to guess.
 var UID_LENGTH          = 16;
 var UID                 = generateUID();
-var PLACE_HOLDER_REGEXP = new RegExp('(\\\\)?"@__(F|R|D|M|S|A|U|I|B|L|N|P)-' + UID + '-(\\d+)__@"', 'g');
+var PLACE_HOLDER_REGEXP = new RegExp('(\\\\)?"@__(F|R|D|E|M|S|A|U|I|B|L|N|P)-' + UID + '-(\\d+)__@"', 'g');
 
 // Not global: `.test()` on a `/g` regexp advances `lastIndex`, so a second
 // call could start past a `[native code]` match and wrongly report a native
@@ -516,6 +516,7 @@ module.exports = function serialize(obj, options) {
     var functions = [];
     var regexps   = [];
     var dates     = [];
+    var errors    = [];
     var maps      = [];
     var sets      = [];
     var arrays    = [];
@@ -562,6 +563,10 @@ module.exports = function serialize(obj, options) {
 
             if(origValue instanceof Date) {
                 return '@__D-' + UID + '-' + (dates.push(origValue) - 1) + '__@';
+            }
+
+            if(origValue instanceof Error) {
+                return '@__E-' + UID + '-' + (errors.push(origValue) - 1) + '__@';
             }
 
             if(origValue instanceof Map) {
@@ -707,7 +712,7 @@ module.exports = function serialize(obj, options) {
         str = str.replace(UNSAFE_CHARS_REGEXP, escapeUnsafeChars);
     }
 
-    if (functions.length === 0 && regexps.length === 0 && dates.length === 0 && maps.length === 0 && sets.length === 0 && arrays.length === 0 && undefs.length === 0 && infinities.length === 0 && negativeZeros.length === 0 && bigInts.length === 0 && urls.length === 0 && protoObjects.length === 0) {
+    if (functions.length === 0 && regexps.length === 0 && dates.length === 0 && errors.length === 0 && maps.length === 0 && sets.length === 0 && arrays.length === 0 && undefs.length === 0 && infinities.length === 0 && negativeZeros.length === 0 && bigInts.length === 0 && urls.length === 0 && protoObjects.length === 0) {
         return str;
     }
 
@@ -743,6 +748,23 @@ module.exports = function serialize(obj, options) {
                 throw new TypeError('Invalid Date ISO string');
             }
             return "new Date(\"" + isoStr + "\")";
+        }
+
+        if (type === 'E') {
+            var error = errors[valueIndex];
+            var message = error.message;
+            if (typeof message !== 'string') {
+                throw new TypeError('Error.message must be a string');
+            }
+            var name = error.name;
+            if (typeof name !== 'string') {
+                throw new TypeError('Error.name must be a string');
+            }
+            var serializedError = "new Error(" + serialize(message, options) + ")";
+            if (name !== 'Error') {
+                serializedError = "Object.assign(" + serializedError + ", {\"name\":" + serialize(name, options) + "})";
+            }
+            return serializedError;
         }
 
         if (type === 'R') {
