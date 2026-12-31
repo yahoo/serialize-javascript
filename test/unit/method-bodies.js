@@ -64,6 +64,33 @@ describe('outer function signatures', function () {
         strictEqual(output.A.toString(), A.toString());
     });
 
+    it('converts methods whose name starts with class or function', function () {
+        const input = {
+            class$() { return 1; },
+            function$() { return 2; },
+            async function$async() { return 3; },
+            *function$generator() { yield 4; },
+            classé() { return 5; },
+            functioné() { return 6; },
+            class\u0041() { return 7; }
+        };
+        const output = eval('(' + serialize(input) + ')');
+        for (const name of Object.keys(input)) {
+            strictEqual(output[name].constructor, input[name].constructor, name);
+        }
+        strictEqual(output.class$(), 1);
+        strictEqual(output.function$(), 2);
+        strictEqual(output.function$generator().next().value, 4);
+        strictEqual(output.classé(), 5);
+        strictEqual(output.functioné(), 6);
+        strictEqual(output.classA(), 7);
+    });
+
+    it('round trips a function or class followed by a non-ASCII space', function () {
+        strictEqual(eval('(' + serialize(eval('(function\u00A0f() { return 1; })')) + ')')(), 1);
+        strictEqual(new (eval('(' + serialize(eval('(class\u00A0A { m() { return 2; } })')) + ')'))().m(), 2);
+    });
+
     it('still converts concise methods named class', function () {
         const input = { class () { return 42; } };
         const output = eval('(' + serialize(input) + ')');

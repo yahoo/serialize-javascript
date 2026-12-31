@@ -16,7 +16,6 @@ var PLACE_HOLDER_REGEXP = new RegExp('(\\\\)?"@__(F|R|D|M|S|A|U|I|B|L|N|P)-' + U
 // function as safe to serialize.
 var IS_NATIVE_CODE_REGEXP = /\{\s*\[native code\]\s*\}/;
 var WHITESPACE_REGEXP = /\s/;
-var WORD_CHAR_REGEXP = /\w/;
 var UNSAFE_CHARS_REGEXP   = /[<>\/\u2028\u2029]/g;
 // Matches a script end tag (case-insensitive) for XSS protection: either a
 // literal `</script>`, or a bare `</script` followed by one of the other
@@ -352,8 +351,15 @@ function asyncPrefixEnd(str) {
     return end > 5 ? end : 0;
 }
 
+// A longer name such as `function$` isn't the keyword. `\` starts an escaped
+// identifier character.
 function startsWithWord(str, index, word) {
-    return str.startsWith(word, index) && !WORD_CHAR_REGEXP.test(str.charAt(index + word.length));
+    if (!str.startsWith(word, index)) {
+        return false;
+    }
+    var next = index + word.length;
+    var code = str.charCodeAt(next);
+    return !(code === 92 || (isIdentifierCode(code) && !WHITESPACE_REGEXP.test(str.charAt(next))));
 }
 
 // Classify the outer function, not a declaration or arrow inside its body.
