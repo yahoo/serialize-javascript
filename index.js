@@ -503,8 +503,18 @@ function generateUID() {
     return result;
 }
 
-module.exports = function serialize(obj, options) {
+// `seen` is internal (cycle detection across recursive calls); the public
+// export below only exposes (obj, options).
+function serialize(obj, options, seen) {
     options || (options = {});
+
+    // Containers (Map/Set/sparse array/own-`__proto__` object) currently
+    // being serialized through a placeholder, across the recursive calls
+    // below. JSON.stringify() rejects circular plain objects itself, but a
+    // cycle that passes through one of these containers would otherwise
+    // recurse until the stack overflows. Entries are removed once their
+    // placeholder is done, so shared (non-circular) references still work.
+    seen || (seen = new Set());
 
     // Backwards-compatibility for `space` as the second argument.
     if (typeof options === 'number' || typeof options === 'string') {
@@ -711,6 +721,18 @@ module.exports = function serialize(obj, options) {
         return str;
     }
 
+    function serializeContainer(container, value) {
+        if (seen.has(container)) {
+            throw new TypeError('Converting circular structure to JSON');
+        }
+        seen.add(container);
+        try {
+            return serialize(value, options, seen);
+        } finally {
+            seen.delete(container);
+        }
+    }
+
     // Replaces all occurrences of function, regexp, date, map and set placeholders in the
     // JSON string with their string representations. If the original value can
     // not be found, then `undefined` is used.
@@ -756,11 +778,11 @@ module.exports = function serialize(obj, options) {
         }
 
         if (type === 'M') {
-            return "new Map(" + serialize(collectMapEntries(maps[valueIndex]), options) + ")";
+            return "new Map(" + serializeContainer(maps[valueIndex], collectMapEntries(maps[valueIndex])) + ")";
         }
 
         if (type === 'S') {
-            return "new Set(" + serialize(collectSetValues(sets[valueIndex]), options) + ")";
+            return "new Set(" + serializeContainer(sets[valueIndex], collectSetValues(sets[valueIndex])) + ")";
         }
 
         if (type === 'P') {
@@ -776,11 +798,11 @@ module.exports = function serialize(obj, options) {
             }).map(function (key) {
                 return [key, protoObject[key]];
             });
-            return "Object.fromEntries(" + serialize(protoEntries, options) + ")";
+            return "Object.fromEntries(" + serializeContainer(protoObject, protoEntries) + ")";
         }
 
         if (type === 'A') {
-            return "Array.prototype.slice.call(" + serialize(Object.assign({ length: arrays[valueIndex].length }, arrays[valueIndex]), options) + ")";
+            return "Array.prototype.slice.call(" + serializeContainer(arrays[valueIndex], Object.assign({ length: arrays[valueIndex].length }, arrays[valueIndex])) + ")";
         }
 
         if (type === 'U') {
@@ -812,3 +834,7 @@ module.exports = function serialize(obj, options) {
         return serializeFunc(fn, options);
     });
 }
+
+module.exports = function (obj, options) {
+    return serialize(obj, options, new Set());
+};
