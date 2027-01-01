@@ -1222,4 +1222,42 @@ describe('serialize( obj )', function () {
         });
     });
 
+    describe('circular structures', function () {
+        it('should throw a TypeError for a Map or Set containing itself', function () {
+            var map = new Map();
+            map.set('self', map);
+            throws(function () { serialize(map); }, TypeError);
+
+            var set = new Set();
+            set.add(set);
+            throws(function () { serialize(set); }, TypeError);
+        });
+
+        it('should throw a TypeError for a cycle through a plain object', function () {
+            var map = new Map();
+            var holder = { map: map };
+            map.set('holder', holder);
+            throws(function () { serialize(holder); }, TypeError);
+        });
+
+        it('should throw a TypeError for a sparse array containing itself', function () {
+            var arr = [];
+            arr[2] = arr;
+            throws(function () { serialize(arr); }, TypeError);
+        });
+
+        it('should still serialize shared, non-circular references', function () {
+            var shared = new Map([['x', 1]]);
+            strictEqual(
+                serialize([shared, shared]),
+                '[new Map([["x",1]]),new Map([["x",1]])]'
+            );
+            var nested = new Map([['a', shared], ['b', shared]]);
+            strictEqual(
+                serialize(nested),
+                'new Map([["a",new Map([["x",1]])],["b",new Map([["x",1]])]])'
+            );
+        });
+    });
+
 });
